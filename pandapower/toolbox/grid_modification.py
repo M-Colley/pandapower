@@ -1525,13 +1525,15 @@ def replace_gen_by_ext_grid(
     # --- create ext_grids
     new_idx = []
     for gen, index in zip(net.gen.loc[gens].itertuples(), ext_grid_indices):
-        va_degree: float = 0.0 if gen.bus not in net.res_bus.index else net.res_bus.va_degree.at[gen.bus]  # type: ignore[assignment]
+        va_degree: float = (
+            0.0 if "res_bus" not in net or gen.bus not in net.res_bus.index else net.res_bus.va_degree.at[gen.bus]
+        )  # type: ignore[assignment]
         idx = create_ext_grid(
             net,
             gen.bus,  # type: ignore[arg-type]
             vm_pu=gen.vm_pu,  # type: ignore[arg-type]
             va_degree=va_degree,
-            name=gen.name,  # type: ignore[arg-type]
+            name=getattr(gen, "name", pd.NA),  # type: ignore[arg-type]
             in_service=gen.in_service,  # type: ignore[arg-type]
             index=index,
         )
@@ -1615,7 +1617,7 @@ def replace_gen_by_sgen(
             gen.bus,  # type: ignore[arg-type]
             p_mw=gen.p_mw,  # type: ignore[arg-type]
             q_mvar=q_mvar,
-            name=gen.name,  # type: ignore[arg-type]
+            name=getattr(gen, "name", pd.NA),  # type: ignore[arg-type]
             in_service=gen.in_service,  # type: ignore[arg-type]
             controllable=controllable,
             index=index,
@@ -1696,7 +1698,7 @@ def replace_sgen_by_gen(
     log_warning = False
     for sgen, index in zip(net.sgen.loc[sgens].itertuples(), gen_indices):
         vm_pu: float
-        if sgen.bus in net.res_bus.index:
+        if "res_bus" in net and sgen.bus in net.res_bus.index:
             vm_pu: float = net.res_bus.at[sgen.bus, "vm_pu"]  # type: ignore[assignment,no-redef]
         else:  # no result information to get vm_pu -> use net.gen.vm_pu or net.ext_grid.vm_pu or
             # set 1.0
@@ -1713,7 +1715,7 @@ def replace_sgen_by_gen(
             sgen.bus,  # type: ignore[arg-type]
             vm_pu=vm_pu,
             p_mw=sgen.p_mw,  # type: ignore[arg-type]
-            name=sgen.name,  # type: ignore[arg-type]
+            name=getattr(sgen, "name", pd.NA),  # type: ignore[arg-type]
             in_service=sgen.in_service,  # type: ignore[arg-type]
             controllable=controllable,
             index=index,
@@ -1841,7 +1843,7 @@ def replace_pq_elmtype(
             oelm.bus,
             p_mw=sign * oelm.p_mw,
             q_mvar=sign * oelm.q_mvar,
-            name=oelm.name,
+            name=getattr(oelm, "name", pd.NA),
             in_service=oelm.in_service,
             controllable=controllable,
             index=index,
@@ -1902,14 +1904,16 @@ def replace_ward_by_internal_elements(net: pandapowerNet, wards: Collection[int]
     new_load_idx: list[Int] = []
     new_shunt_idx: list[Int] = []
     for ward in net.ward.loc[wards].itertuples():
-        load_idx = create_load(net, ward.bus, ward.ps_mw, ward.qs_mvar, in_service=ward.in_service, name=ward.name)  # type: ignore[arg-type]
+        load_idx = create_load(
+            net, ward.bus, ward.ps_mw, ward.qs_mvar, in_service=ward.in_service, name=getattr(ward, "name", pd.NA)
+        )  # type: ignore[arg-type]
         shunt_idx = create_shunt(
             net,
             ward.bus,  # type: ignore[arg-type]
             q_mvar=ward.qz_mvar,  # type: ignore[arg-type]
             p_mw=ward.pz_mw,  # type: ignore[arg-type]
             in_service=ward.in_service,  # type: ignore[arg-type]
-            name=ward.name,  # type: ignore[arg-type]
+            name=getattr(ward, "name", pd.NA),  # type: ignore[arg-type]
         )
         new_load_idx.append(load_idx)
         new_shunt_idx.append(shunt_idx)
@@ -1917,15 +1921,14 @@ def replace_ward_by_internal_elements(net: pandapowerNet, wards: Collection[int]
         attach_to_groups(net, ass[ward.Index], ["load", "shunt"], [[load_idx], [shunt_idx]])  # type: ignore[index,arg-type]
 
     # --- result data
-    if net.res_ward.shape[0]:
+    if "res_ward" in net and net.res_ward.shape[0]:
         sign_in_service = np.multiply(net.ward.in_service.loc[wards].values, 1)
         sign_not_isolated = np.multiply(net.res_ward.vm_pu.loc[wards].values != 0, 1)
         to_add_load: pd.DataFrame = net.res_ward.loc[wards, ["p_mw", "q_mvar"]]
         to_add_load.index = new_load_idx
         to_add_load["p_mw"] = net.ward.ps_mw.loc[wards].to_numpy() * sign_in_service * sign_not_isolated
         to_add_load["q_mvar"] = net.ward.qs_mvar.loc[wards].to_numpy() * sign_in_service * sign_not_isolated
-        df_lst: list[pd.DataFrame] = [net.res_load, to_add_load]
-        net.res_load = pd.concat(df_lst)
+        net.res_load = pd.concat([net.res_load, to_add_load]) if "res_load" in net else to_add_load
 
         to_add_shunt: pd.DataFrame = net.res_ward.loc[wards, ["p_mw", "q_mvar", "vm_pu"]]
         to_add_shunt.index = new_shunt_idx
@@ -1942,7 +1945,7 @@ def replace_ward_by_internal_elements(net: pandapowerNet, wards: Collection[int]
             * sign_not_isolated
         )
 
-        net.res_shunt = pd.concat([net.res_shunt, to_add_shunt])
+        net.res_shunt = pd.concat([net.res_shunt, to_add_shunt]) if "res_shunt" in net else to_add_shunt
 
     # --- drop replaced wards
     drop_elements_simple(net, "ward", wards)
@@ -1980,15 +1983,24 @@ def replace_xward_by_internal_elements(net: pandapowerNet, xwards=None, set_xwar
             1,
             net.bus.vn_kv[xward.bus],
             in_service=xward.in_service,
-            name=xward.name,
+            name=getattr(xward, "name", pd.NA),
             min_vm_pu=vm_lims[0],
             max_vm_pu=vm_lims[1],
         )
-        new_load = create_load(net, xward.bus, xward.ps_mw, xward.qs_mvar, in_service=xward.in_service, name=xward.name)
-        new_shunt = create_shunt(
-            net, xward.bus, q_mvar=xward.qz_mvar, p_mw=xward.pz_mw, in_service=xward.in_service, name=xward.name
+        new_load = create_load(
+            net, xward.bus, xward.ps_mw, xward.qs_mvar, in_service=xward.in_service, name=getattr(xward, "name", pd.NA)
         )
-        new_gen = create_gen(net, new_bus, 0, xward.vm_pu, in_service=xward.in_service, name=xward.name)
+        new_shunt = create_shunt(
+            net,
+            xward.bus,
+            q_mvar=xward.qz_mvar,
+            p_mw=xward.pz_mw,
+            in_service=xward.in_service,
+            name=getattr(xward, "name", pd.NA),
+        )
+        new_gen = create_gen(
+            net, new_bus, 0, xward.vm_pu, in_service=xward.in_service, name=getattr(xward, "name", pd.NA)
+        )
         new_imp = create_impedance(
             net,
             xward.bus,
@@ -1997,7 +2009,7 @@ def replace_xward_by_internal_elements(net: pandapowerNet, xwards=None, set_xwar
             xward.x_ohm / (vn**2),
             net.sn_mva,
             in_service=xward.in_service,
-            name=xward.name,
+            name=getattr(xward, "name", pd.NA),
         )
 
         attach_to_groups(
@@ -2008,7 +2020,7 @@ def replace_xward_by_internal_elements(net: pandapowerNet, xwards=None, set_xwar
         )
 
     # --- result data
-    if net.res_xward.shape[0]:
+    if "res_xward" in net and net.res_xward.shape[0]:
         log_to_level("Implementations to move xward results to new internal elements are missing.", logger, "info")
         net.res_xward = net.res_xward.drop(xwards)
 

@@ -3,6 +3,7 @@ Change Log
 
 [upcoming 4.0.0] - 2026-..-..
 -------------------------------
+- [FIXED] ``replace_gen_by_ext_grid``, ``replace_gen_by_sgen``, ``replace_sgen_by_gen``, ``replace_pq_elmtype``, ``replace_ward_by_internal_elements`` and ``replace_xward_by_internal_elements`` raised ``AttributeError`` for elements of a table without ``name`` column, and some of them for nets without power flow results
 - [FIXED] ``run_contingency`` records the outage that produced the maximum loading and uses ``None`` and ``-1`` when no N-1 loading was observed (#3388)
 - [FIXED] typos in the documentation
 - [FIXED] typos in comments and docstrings

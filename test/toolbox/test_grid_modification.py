@@ -745,6 +745,32 @@ def test_impedance_line_replacement():
     assert np.allclose(net3.res_impedance[cols].values, net2.res_line[cols].values)
 
 
+@pytest.mark.parametrize(
+    "create, replace, new_table",
+    [
+        (lambda net: create_gen(net, 1, p_mw=1), replace_gen_by_ext_grid, "ext_grid"),
+        (lambda net: create_gen(net, 1, p_mw=1), replace_gen_by_sgen, "sgen"),
+        (lambda net: create_sgen(net, 1, p_mw=1), replace_sgen_by_gen, "gen"),
+        (lambda net: create_load(net, 1, p_mw=1), lambda net: replace_pq_elmtype(net, "load", "sgen"), "sgen"),
+        (lambda net: create_ward(net, 1, 1, 1, 1, 1), replace_ward_by_internal_elements, "shunt"),
+        (lambda net: create_xward(net, 1, 1, 1, 1, 1, 1, 1, 1.0), replace_xward_by_internal_elements, "gen"),
+    ],
+)
+@pytest.mark.parametrize("run_pf", [False, True])
+def test_replace_unnamed_elements(create, replace, new_table, run_pf):
+    net = pandapowerNet(name="unnamed")
+    create_buses(net, 2, 20)
+    create_ext_grid(net, 0)
+    create_lines(net, [0], [1], 1, "NAYY 4x50 SE")
+    create(net)
+    if run_pf:
+        runpp(net)
+
+    replace(net)
+
+    assert len(net[new_table])
+
+
 @pytest.mark.parametrize("replace_gen_or_ext_grid", [True, False])
 def test_replace_ext_grid_gen(replace_gen_or_ext_grid):
     net = example_simple()
